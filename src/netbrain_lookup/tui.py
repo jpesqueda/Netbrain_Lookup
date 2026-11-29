@@ -7,7 +7,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import (Button, Collapsible, DataTable, Footer, Header, Input,
                              Label, ProgressBar, RichLog, Select, Static, Switch)
-from . import engine
+from . import engine, __version__
 from .cli import execute
 
 TABLE_COLUMNS = [
@@ -20,26 +20,36 @@ TABLE_COLUMNS = [
 
 class LookupApp(App):
     TITLE = "NETBRAIN ENDPOINT LOOKUP"
-    SUB_TITLE = "v1.0.0"
+    SUB_TITLE = f"v{__version__}"
     CSS = """
-    Screen { background: #101613; color: #dce8df; }
-    #body { padding: 0 2; }
-    Input, Select { margin-bottom: 1; }
-    Label { color: #69d88a; }
+    Screen { background: #101820; color: #e0e9ef; }
+    #body { padding: 1 2; }
+    Header { background: #172630; color: #b5e8df; }
+    Footer { background: #172630; }
+    Label { color: #a9d6d2; margin-top: 1; }
+    Input { border: round #3c626b; background: #15242d; margin-bottom: 0; }
+    Input:focus { border: round #69d8c6; }
+    Select { margin-bottom: 1; }
+    Collapsible { border: round #34515c; background: #15222b; margin-bottom: 1; padding: 0 1; }
     .buttons { height: auto; margin: 1 0; }
-    Button { margin-right: 1; }
-    Collapsible { margin-bottom: 1; }
-    #events { height: 8; border: solid #35463b; }
-    #results { height: 15; }
-    #state { color: #69d88a; height: auto; }
+    Button { border: round #45636d; margin-right: 1; background: #223844; color: #e0e9ef; }
+    Button:focus { border: round #69d8c6; }
+    #start { background: #236459; color: #ffffff; }
+    #events { height: 8; border: round #34515c; }
+    #results { height: 15; border: round #34515c; }
+    #state { color: #a9d6d2; height: auto; margin: 1 0; }
     #details { height: auto; }
     #progress { margin: 1 0; }
+    #auth-hint { color: #a0aeb8; height: auto; }
     """
     BINDINGS = [("ctrl+q", "safe_quit", "Exit"), ("f2", "new_lookup", "New lookup")]
 
     def __init__(self, args):
         super().__init__()
         self.args = args
+        self._prompted_password = args.password if getattr(args, 'password_source', None) == 'GETPASS' else None
+        if self._prompted_password is not None:
+            args.password = None
         self.rows = []
         self.running = False
         self.last_code = 0
@@ -54,7 +64,14 @@ class LookupApp(App):
                 yield Label("Username")
                 yield Input(value=a.username or "", id="username")
                 yield Label("Password")
-                yield Input(password=True, value=a.password or "", id="password")
+                yield Input(password=True, value=a.password or "", placeholder="Captured via secure prompt" if self._prompted_password else "Enter password", id="password")
+                yield Label("Show password")
+                yield Switch(value=False, id="show-password")
+                yield Label("Authentication ID (optional)")
+                yield Input(value=a.auth_id or "", id="auth-id")
+                yield Static("Leave Authentication ID empty for the default method.", id="auth-hint", markup=False)
+                yield Label("Disable TLS validation (unsafe)")
+                yield Switch(value=a.insecure, id="insecure")
                 yield Label("Tenant (name or ID; optional if only one)")
                 yield Input(value=a.tenant or "", id="tenant")
                 yield Label("Domain (name or ID; optional if only one)")
@@ -63,8 +80,10 @@ class LookupApp(App):
                 yield Select([("Single IP / MAC", "host"), ("Hosts file", "file")],
                              value="file" if a.hosts_file else "host", allow_blank=False, id="source")
                 yield Input(value=a.hosts_file or a.host or "", placeholder="IP, MAC or file path", id="target")
-                yield Label("Output CSV or directory")
-                yield Input(value=a.output or "Netbrain_Lookup_Report.csv", id="output")
+                yield Label("Output CSV or directory (optional)")
+                yield Input(value=a.output or "", placeholder="Leave blank for screen-only results", id="output")
+                yield Label("Diagnostic log (optional)")
+                yield Input(value=a.log or "", placeholder="Automatic with CSV; otherwise optional", id="log-path")
             with Collapsible(title="Advanced settings", collapsed=True):
                 yield Label("Search mode")
                 yield Select([("Fast", "fast"), ("Standard", "standard"), ("Deep", "deep")],
@@ -75,8 +94,6 @@ class LookupApp(App):
                 yield Label("Timeout / retries")
                 yield Input(value=str(a.timeout), type="integer", id="timeout")
                 yield Input(value=str(a.retries), type="integer", id="retries")
-                yield Label("Disable TLS validation (unsafe)")
-                yield Switch(value=a.insecure, id="insecure")
                 yield Label("Overwrite existing reports")
                 yield Switch(value=a.overwrite, id="overwrite")
             with Horizontal(classes="buttons"):
@@ -169,7 +186,9 @@ class LookupApp(App):
         self.query_one("#details", Static).update("Select a row to see all fields.")
         self.query_one("#connection", Collapsible).collapsed = False
         self.query_one("#search-input", Collapsible).collapsed = False
+        self._prompted_password = None
         self.query_one("#password", Input).value = ""
+        self.query_one("#show-password", Switch).value = False
         self.query_one("#password", Input).focus()
 
     def start_lookup(self):
@@ -177,7 +196,10 @@ class LookupApp(App):
             return
         a = Namespace(**vars(self.args))
         a.url, a.username = self.field("url"), self.field("username")
-        a.password = self.query_one("#password", Input).value
+        typed = self.query_one("#password", Input).value
+        a.password = typed if typed else self._prompted_password
+        a.password_source = "TUI_INPUT" if typed else "GETPASS"
+        a.auth_id = self.field("auth-id") or None
         a.tenant, a.domain = self.field("tenant") or None, self.field("domain") or None
         target = self.field("target")
         if not all((a.url, a.username, a.password, target)):
@@ -188,7 +210,8 @@ class LookupApp(App):
         if a.hosts_file and not Path(a.hosts_file).is_file():
             self.query_one("#state", Static).update("ERROR: Hosts file not found.")
             return
-        a.output = self.field("output") or "Netbrain_Lookup_Report.csv"
+        a.output = self.field("output") or None
+        a.log = self.field("log-path") or None
         mode = self.query_one("#mode", Select).value
         a.fast, a.deep, a.standard = mode == "fast", mode == "deep", mode == "standard"
         try:
@@ -204,7 +227,10 @@ class LookupApp(App):
             return
         a.overwrite = self.query_one("#overwrite", Switch).value
         a.non_interactive = True
+        self._prompted_password = None
         self.query_one("#password", Input).value = ""
+        self.query_one("#password", Input).placeholder = "Enter password"
+        self.query_one("#show-password", Switch).value = False
         self.rows = []
         self.refresh_table()
         self.query_one("#details", Static).update("Select a row to see all fields.")
@@ -270,6 +296,10 @@ class LookupApp(App):
             self.query_one("#state", Static).update("Lookup completed with errors. See diagnostic log.")
         else:
             self.query_one("#messages", Collapsible).collapsed = False
+
+    @on(Switch.Changed, "#show-password")
+    def toggle_password(self, event):
+        self.query_one("#password", Input).password = not event.value
 
     @on(Select.Changed, "#filter")
     def filter_changed(self, event):

@@ -1,4 +1,4 @@
-# Netbrain Lookup 1.0.0
+# Netbrain Lookup 1.0.1
 
 Read-only NetBrain endpoint location by IPv4 or MAC. Standalone migration of Netops-Tools 2.6.4 RC4. One shared engine supports a traditional CLI and a Textual terminal UI (TUI).
 
@@ -23,7 +23,7 @@ Use the VS Code integrated terminal or Windows Terminal. No arguments opens a TU
 
 Fast skips secondary MAC partition verification; Standard uses it for primary MAC misses; Deep additionally enables optional global IP scanning. Direct lookup workers default to 5 (1-20), with auto MAC notation using one worker and partition fallback remaining sequential. The inventory is cached in NetBrain; FOUND does not prove live connectivity. NOT FOUND is scoped to successful queries and their coverage. Direct distinct observations are preserved; match_count and match_index describe returned matches, not all possible observations. Fallback can stop when all missing MACs are resolved.
 
-CSV and diagnostic LOG are generated automatically, with optional --raw-json PATH. Reports may contain sensitive infrastructure data. Do not share them without sanitization. Use --ca-file for a corporate CA; --insecure disables certificate verification and is not recommended. For automation use --non-interactive with explicit connection and target arguments, NETBRAIN_PASSWORD injected by a secret manager, and explicit domain selection if needed. Existing outputs are protected unless --overwrite is supplied. In TUI, if multiple tenants/domains exist, the error lists available names; fill the fields and retry with a new output path or overwrite.
+CSV and diagnostic LOG are generated when -o is supplied, with optional --raw-json PATH. Reports may contain sensitive infrastructure data. Do not share them without sanitization. Use --ca-file for a corporate CA; --insecure disables certificate verification and is not recommended. For automation use --non-interactive with explicit connection and target arguments, NETBRAIN_PASSWORD injected by a secret manager, and explicit domain selection if needed. Without -o, no CSV or automatic log is created; --log and --raw-json can be used independently. Existing outputs are protected unless --overwrite is supplied. In TUI, if multiple tenants/domains exist, the error lists available names; fill the fields and retry with a new output path or overwrite.
 
 ## Development
 
@@ -35,3 +35,7 @@ py -m twine check dist/*
 ```
 
 See README_ES.md (Spanish), PROJECT_CONTEXT.md, CHANGELOG.md and PUBLISHING.md. All examples are synthetic. Live verification is required before production. No Excel output or persistent profiles in this release.
+
+## 1.0.1
+
+`Netbrain_Lookup -ho 192.0.2.10 -u USERNAME` displays results only / solo muestra resultados. `-o Report.csv` saves CSV and LOG / guarda CSV y LOG. `--log Debug.log` saves only diagnostics / solo diagnóstico. `--interactive --prompt-password` reads the password with getpass before opening the interface, for troubleshooting HTTP 401; it does not guarantee authentication. The TUI supports Authentication ID and optional password visibility. No credentials are written to reports intentionally. Do not share sensitive runtime data.

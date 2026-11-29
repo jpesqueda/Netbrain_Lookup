@@ -81,3 +81,9 @@ class LookupTests(unittest.TestCase):
                 self.assertEqual(engine.main(args),0)
             self.assertIn("LAB-SW",out.read_text(encoding="utf-8-sig"))
             self.assertNotIn("FAKE-PASSWORD",out.with_suffix(".log").read_text())
+
+    def test_optional_output_paths(self):
+        self.assertEqual(engine.resolve_output_paths(None,None),(None,None))
+        self.assertEqual(engine.resolve_output_paths(None,"debug.log"),(None,Path("debug.log")))
+        self.assertEqual(engine.resolve_output_paths("Report.csv",None),(Path("Report.csv"),Path("Report.log")))
+        self.assertEqual(engine.existing_output_conflicts(None,None,None),[])

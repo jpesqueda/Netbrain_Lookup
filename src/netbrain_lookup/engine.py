@@ -12,7 +12,7 @@ Author:
     Peskicorp
 
 Version:
-    1.0.0 (standalone release)
+    1.0.1 (standalone release)
 
 Requirements:
     Python 3.10+
@@ -24,7 +24,7 @@ Installation:
 Security / Sanitization:
     This source file contains no production server names, usernames, passwords,
     tenant/domain names, IP addresses, MAC addresses, serial numbers, or site names.
-    Version 1.0.0 lookup strategy:
+    Version 1.0.1 lookup strategy:
         IPv4       : direct One-IP ``ip`` filter
         MAC        : direct One-IP ``mac`` filter using dotted-lower format
                      (example: aaaa.aaaa.aaaa)
@@ -125,7 +125,7 @@ ONEIP_DEEP_OFFSET_LIMIT = 20000
 DEFAULT_MAC_QUERY_STYLE = "dotted-lower"
 DEFAULT_RETRIES = 3
 DEFAULT_RETRY_BACKOFF = 1.0
-VERSION = "Netbrain_Lookup 1.0.0"
+VERSION = "Netbrain_Lookup 1.0.1"
 console = Console(markup=False) if Console else None
 DEFAULT_ENDPOINTS = [
     "/ServicesAPI/API/V1/CMDB/Devices/ConnectedSwitchPorts",
@@ -226,7 +226,7 @@ def init_runtime_log(path: Path) -> None:
     LOG_PATH = path
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as handle:
-        handle.write("Netbrain_Lookup v1.0.0 - Runtime Diagnostic Log\n")
+        handle.write("Netbrain_Lookup v1.0.1 - Runtime Diagnostic Log\n")
         handle.write(f"Started: {datetime.now().isoformat(timespec='seconds')}\n")
         handle.write("=" * 78 + "\n")
 
@@ -349,6 +349,7 @@ class NetBrain:
         It is cleared during logout and is never logged.
         """
         body = {"username": self.user, "password": self._password}
+        log_event("INFO", "Sending POST /ServicesAPI/API/V1/Session")
         if self.auth_id:
             body["authentication_id"] = self.auth_id
         try:
@@ -357,7 +358,7 @@ class NetBrain:
         except NetBrainAPIError as exc:
             if exc.http_status in {400, 401, 403}:
                 log_event("ERROR", f"Authentication request rejected with HTTP {exc.http_status}.")
-                raise AuthenticationError("NetBrain authentication failed.") from exc
+                raise AuthenticationError(f"NetBrain authentication rejected (HTTP {exc.http_status}).") from None
             raise
         finally:
             # Clear the temporary request payload; the in-memory credential is
@@ -600,8 +601,8 @@ class NetBrain:
 # SECTION 05 - MAIN WORKFLOW
 # ============================================================================
 
-def resolve_output_paths(output_arg: str | None, log_arg: str | None, *, prompt: bool) -> tuple[Path, Path]:
-    """Resolve the CSV and diagnostic-log paths.
+def resolve_output_paths(output_arg: str | None, log_arg: str | None, *, prompt: bool = False) -> tuple[Path | None, Path | None]:
+    """Resolve optional CSV and diagnostic-log paths.
 
     ``-o/--output`` accepts either:
       * a CSV filename/path, for example ``-o Report.csv``; or
@@ -609,9 +610,8 @@ def resolve_output_paths(output_arg: str | None, log_arg: str | None, *, prompt:
         report filename is created inside that directory.
     """
     value = (output_arg or "").strip()
-    if not value and prompt:
-        value = input(f"Output CSV or folder [{DEFAULT_OUTPUT}]: ").strip()
-    value = value or DEFAULT_OUTPUT
+    if not value:
+        return None, Path(log_arg).expanduser() if log_arg else None
 
     candidate = Path(value).expanduser()
     if candidate.suffix.casefold() == ".csv":
@@ -624,12 +624,12 @@ def resolve_output_paths(output_arg: str | None, log_arg: str | None, *, prompt:
 
 
 def existing_output_conflicts(
-    output: Path,
-    log_path: Path,
+    output: Path | None,
+    log_path: Path | None,
     raw_json: str | None,
 ) -> list[Path]:
     """Return generated artifact paths that already exist."""
-    paths = [output, log_path]
+    paths = [p for p in (output, log_path) if p is not None]
     if raw_json:
         paths.append(Path(raw_json).expanduser())
     return [path for path in paths if path.exists()]
@@ -637,8 +637,8 @@ def existing_output_conflicts(
 
 def log_runtime_metadata(
     args: argparse.Namespace,
-    output: Path,
-    log_path: Path,
+    output: Path | None,
+    log_path: Path | None,
     *,
     input_mode: str,
 ) -> None:
@@ -654,8 +654,8 @@ def log_runtime_metadata(
     log_event("INFO", f"Transient retries: {args.retries}; backoff base: {args.retry_backoff:.1f}s")
     log_event("INFO", f"MAC query style: {args.mac_style}")
     log_event("INFO", f"Switch fallback: {'DISABLED' if args.no_switch_fallback else 'ENABLED'}")
-    log_event("INFO", f"CSV output: {output.resolve()}")
-    log_event("INFO", f"Diagnostic log: {log_path.resolve()}")
+    log_event("INFO", f"CSV output: {output.resolve() if output else 'Not requested'}")
+    log_event("INFO", f"Diagnostic log: {log_path.resolve() if log_path else 'Not requested'}")
     if args.raw_json:
         log_event("INFO", f"Raw JSON output: {Path(args.raw_json).expanduser().resolve()}")
 
@@ -752,6 +752,8 @@ def main(args=None) -> int:
     SECRETS.clear()
     args = args or parse_args()
     NO_PROMPT = args.non_interactive
+    if args.password is None and args.non_interactive:
+        args.password_source = 'ENVIRONMENT'
     if args.fast:
         args.no_switch_fallback = True
     if args.deep:
@@ -786,10 +788,10 @@ def main(args=None) -> int:
     args.retries = max(0, int(args.retries))
     args.retry_backoff = max(0.0, float(args.retry_backoff))
 
-    output, log_path = resolve_output_paths(args.output, args.log, prompt=not args.oneip_info and not args.non_interactive)
+    output, log_path = resolve_output_paths(args.output, args.log)
 
     # CSV, log, and raw JSON outputs must always be distinct files.
-    artifact_paths = [output.resolve(), log_path.resolve()]
+    artifact_paths = [p.resolve() for p in (output, log_path) if p is not None]
     if args.raw_json:
         artifact_paths.append(Path(args.raw_json).expanduser().resolve())
     if len(set(artifact_paths)) != len(artifact_paths):
@@ -807,8 +809,9 @@ def main(args=None) -> int:
             2,
         )
 
-    init_runtime_log(log_path)
-    args.log_path = str(log_path)
+    if log_path is not None:
+        init_runtime_log(log_path)
+    args.log_path = str(log_path) if log_path else None
     RUN_START_MONOTONIC = time.perf_counter()
 
     input_mode = "ONEIP_DIAGNOSTICS" if args.oneip_info else ("SINGLE_HOST" if args.host is not None else "HOST_FILE")
@@ -822,6 +825,13 @@ def main(args=None) -> int:
 
     if args.password is None:
         args.password = getpass.getpass("NetBrain Password: ")
+        args.password_source = "GETPASS"
+    if not args.password:
+        return report_error("Password is required.", 2)
+    SECRETS.add(args.password)
+    log_event("INFO", f"Interface mode: {'TUI' if EVENT is not None else 'CLI'}")
+    log_event("INFO", f"Password source: {getattr(args, 'password_source', 'CLI_OR_ENV')}")
+    log_event("INFO", f"Authentication ID supplied: {'YES' if args.auth_id else 'NO'}")
 
     show_banner()
 
@@ -960,9 +970,10 @@ def main(args=None) -> int:
 
     annotate_matches(rows)
     rows = [{column: row.get(column) or "N/A" for column in COLS} for row in rows]
-    write_csv(output, rows)
+    if output is not None:
+        write_csv(output, rows)
     if args.raw_json:
-        raw_path = Path(args.raw_json)
+        raw_path = Path(args.raw_json).expanduser()
         raw_path.parent.mkdir(parents=True, exist_ok=True)
         raw_path.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
         log_event("WARNING", "Raw JSON output can contain live network data; sanitize it before sharing.")
@@ -976,7 +987,7 @@ def main(args=None) -> int:
     elapsed = time.perf_counter() - RUN_START_MONOTONIC
     say(f"    Execution time         : {elapsed:.2f}s")
     say("[!] Lookup completed with errors." if has_errors else "[+] Lookup completed successfully.", style="yellow" if has_errors else "green")
-    emit("result", {"rows": rows, "output": str(output), "log": str(log_path), "elapsed": elapsed, "fallback": fallback_stats, "errors": has_errors, "workers": args.workers, "mode": "FAST" if args.fast else "DEEP" if args.deep else "STANDARD"})
+    emit("result", {"rows": rows, "output": str(output) if output else "Not requested", "log": str(log_path) if log_path else "Not requested", "elapsed": elapsed, "fallback": fallback_stats, "errors": has_errors, "workers": args.workers, "mode": "FAST" if args.fast else "DEEP" if args.deep else "STANDARD"})
     return 5 if has_errors else 0
 
 
@@ -1021,7 +1032,7 @@ EXAMPLES
 INPUT RULES
   -ho/--host and -hf/--host_file are mutually exclusive and cannot be used together.
   If neither is provided, Netbrain_Lookup prompts you to select a single host or a hosts file.
-  If URL, username, password, or output are omitted, the tool prompts for them at runtime.
+  If URL, username or password are omitted, the tool prompts for them at runtime. Output is optional.
 
 GENERIC TEST DATA
   URL : https://netbrain.example.local
@@ -1073,12 +1084,12 @@ GENERIC TEST DATA
         "-o", "--output",
         default=None,
         help=(
-            "CSV filename/path OR output directory; prompted if omitted. "
+            "CSV filename/path OR output directory; omitted means screen only. "
             "Examples: -o Report.csv, -o reports, -o reports/Report.csv. "
             f"Directory mode uses {DEFAULT_OUTPUT}. The .log uses the same basename."
         ),
     )
-    output.add_argument("--log", help="Optional explicit diagnostic log path; otherwise derived from the CSV filename")
+    output.add_argument("--log", help="Optional explicit diagnostic log path; otherwise derived from the CSV filename when -o is supplied")
     output.add_argument("--raw-json", help="Optional raw API response JSON path; may contain live network data")
     output.add_argument(
         "--overwrite",
@@ -1122,6 +1133,7 @@ GENERIC TEST DATA
         help=f"Base seconds for exponential retry backoff (default: {DEFAULT_RETRY_BACKOFF:g}; sequence 1, 2, 4...)",
     )
     advanced.add_argument("-v", "--verbose", action="store_true", help="Write additional request/target diagnostics to the .log file")
+    p.add_argument("--prompt-password", action="store_true", help="Capture password with getpass before opening the TUI")
     p.add_argument("--demo", action="store_true", help="Open offline TUI with synthetic results (no network or reports)")
     p.add_argument("--interactive", action="store_true", help="Open interactive terminal UI")
     p.add_argument("--non-interactive", action="store_true", help="No prompts; use NETBRAIN_PASSWORD")
@@ -1133,6 +1145,8 @@ GENERIC TEST DATA
     p.add_argument("--workers", type=int, choices=range(1,21), metavar="1-20", default=5)
     p.add_argument("--no-table", action="store_true", help="Suppress terminal results table")
     args = p.parse_args(argv)
+    if args.prompt_password and (not args.interactive or args.demo or args.password is not None):
+        p.error("--prompt-password requires --interactive and cannot be combined with -p or --demo")
     if args.timeout < 1 or not 0 <= args.retries <= 10 or not 0 <= args.retry_backoff <= 60:
         p.error("Timeout must be positive; retries 0-10 and backoff 0-60.")
     if (args.interactive or args.demo) and args.non_interactive:
@@ -3045,8 +3059,8 @@ def target_summary(rows):
 
 def display_search_summary(
     rows: list[dict[str, str]],
-    output: Path,
-    log_path: Path,
+    output: Path | None,
+    log_path: Path | None,
 ) -> None:
     """Display only the concise user-facing summary requested for normal runs."""
     width = 68
@@ -3071,8 +3085,8 @@ def display_search_summary(
     if len(rows) != total:
         say(f"    Result rows            : {len(rows)}")
     say("[+] Output", style="green")
-    say(f"    CSV report             : {output}", style="green")
-    say(f"    Diagnostic log         : {log_path}", style="green")
+    say(f"    CSV report             : {output or 'Not requested'}", style="green")
+    say(f"    Diagnostic log         : {log_path or 'Not requested'}", style="green")
     say("", style="green")
     say("=" * width, style="green")
 

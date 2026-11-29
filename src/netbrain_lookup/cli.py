@@ -1,5 +1,6 @@
 """CLI entry point and shared error handling."""
 import sys
+import getpass
 from . import engine
 
 
@@ -10,7 +11,7 @@ def execute(args):
         return engine.report_error("Cancelled by user.", 130)
     except engine.AuthenticationError as exc:
         engine.log_event("ERROR", str(exc))
-        return engine.report_error("NetBrain authentication failed.", 3)
+        return engine.report_error(str(exc), 3)
     except engine.NetBrainUnreachable as exc:
         engine.log_event("ERROR", str(exc))
         return engine.report_error("Unable to reach NetBrain server.", 4)
@@ -37,6 +38,15 @@ def main(argv=None):
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             print("Interactive UI requires a terminal. Use CLI arguments instead.", file=sys.stderr)
             return 2
+        if args.prompt_password:
+            try:
+                args.password = getpass.getpass("NetBrain Password: ")
+            except (KeyboardInterrupt, EOFError):
+                return 130
+            if not args.password:
+                print("Password is required.", file=sys.stderr)
+                return 2
+            args.password_source = "GETPASS"
         from .tui import LookupApp
         return LookupApp(args).run() or 0
     return execute(args)

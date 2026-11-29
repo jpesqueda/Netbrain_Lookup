@@ -13,3 +13,11 @@ class TUITests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertTrue(widget.collapsed)
             self.assertTrue(app.query_one("#password").password)
+
+    async def test_optional_output_and_auth_fields(self):
+        app = LookupApp(parse_args(["--interactive","--auth-id","LAB-AUTH"]))
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            self.assertEqual(app.query_one("#output").value,"")
+            self.assertEqual(app.query_one("#auth-id").value,"LAB-AUTH")
+            self.assertTrue(app.query_one("#password").password)

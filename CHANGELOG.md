@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1
+- Output is optional; without -o no CSV or automatic log is generated.
+- Explicit --log and --raw-json remain independently available.
+- Rounded Textual layout, visible TLS setting, optional Authentication ID, password visibility toggle.
+- --interactive --prompt-password captures credentials via getpass without routing them through the Textual input widget.
+- Authentication HTTP status and credential-source metadata; no password/token values in diagnostics.
+- Regression tests for optional output and authentication UI.
+
 ## 1.0.0
 - Standalone packaging of the 2.6.4 RC4 development engine.
 - CLI and Textual interactive mode, collapsible summary, filterable results and row details.

@@ -1,4 +1,4 @@
-# Netbrain Lookup 1.0.0
+# Netbrain Lookup 1.0.1
 
 Herramienta de solo consulta para localizar endpoints por IPv4 o MAC mediante NetBrain. Migración de la versión de desarrollo 2.6.4 RC4.
 
@@ -25,6 +25,10 @@ Modo automatizado: especifica --url, -u, -ho/-hf, --tenant/--domain si hay varia
 
 Fast deshabilita la verificación secundaria MAC; Standard la habilita; Deep añade el escaneo global opcional para IP. No garantiza cobertura completa. Workers 1-20, default 5; auto MAC notation fuerza ejecución secuencial. Fallback de particiones es secuencial.
 
-Reportes CSV + LOG, JSON opcional con --raw-json ruta.json. Los resultados son datos almacenados por NetBrain y no prueban conectividad actual. La TUI mantiene filtros y secciones contraíbles, sin modificar los reportes. Exit durante búsqueda se deshabilita lógicamente para permitir limpieza de sesión.
+CSV + LOG solo con -o; JSON opcional con --raw-json ruta.json. Los resultados son datos almacenados por NetBrain y no prueban conectividad actual. La TUI mantiene filtros y secciones contraíbles, sin modificar los reportes. Exit durante búsqueda se deshabilita lógicamente para permitir limpieza de sesión.
 
 Limitaciones: IPv4/MAC solamente, TXT de entrada. El motor conserva coincidencias directas distintas y añade match_count/match_index; el fallback puede detenerse al resolver todas las MAC, por lo que no garantiza descubrir todas las coincidencias posibles. No incluye Excel ni perfiles persistentes. Pruebas live requeridas antes de producción.
+
+## 1.0.1
+
+`Netbrain_Lookup -ho 192.0.2.10 -u USERNAME` displays results only / solo muestra resultados. `-o Report.csv` saves CSV and LOG / guarda CSV y LOG. `--log Debug.log` saves only diagnostics / solo diagnóstico. `--interactive --prompt-password` reads the password with getpass before opening the interface, for troubleshooting HTTP 401; it does not guarantee authentication. The TUI supports Authentication ID and optional password visibility. No credentials are written to reports intentionally. Do not share sensitive runtime data.
