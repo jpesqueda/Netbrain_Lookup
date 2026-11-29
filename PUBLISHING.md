@@ -4,8 +4,8 @@ Run CI and live validation before publishing. Check project name availability on
 
 Install test distribution:
 ```powershell
-py -m pip install rich textual
-py -m pip install --index-url https://test.pypi.org/simple/ --no-deps netbrain-lookup==1.0.1
+py -m pip install rich textual PyYAML
+py -m pip install --index-url https://test.pypi.org/simple/ --no-deps netbrain-lookup==1.0.2
 Netbrain_Lookup --version
 ```
 

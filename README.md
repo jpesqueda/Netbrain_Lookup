@@ -1,4 +1,4 @@
-# Netbrain Lookup 1.0.1
+# Netbrain Lookup 1.0.2
 
 Read-only NetBrain endpoint location by IPv4 or MAC. Standalone migration of Netops-Tools 2.6.4 RC4. One shared engine supports a traditional CLI and a Textual terminal UI (TUI).
 
@@ -39,3 +39,29 @@ See README_ES.md (Spanish), PROJECT_CONTEXT.md, CHANGELOG.md and PUBLISHING.md. 
 ## 1.0.1
 
 `Netbrain_Lookup -ho 192.0.2.10 -u USERNAME` displays results only / solo muestra resultados. `-o Report.csv` saves CSV and LOG / guarda CSV y LOG. `--log Debug.log` saves only diagnostics / solo diagnóstico. `--interactive --prompt-password` reads the password with getpass before opening the interface, for troubleshooting HTTP 401; it does not guarantee authentication. The TUI supports Authentication ID and optional password visibility. No credentials are written to reports intentionally. Do not share sensitive runtime data.
+
+## Persistent configuration (1.0.2)
+
+Run these once, then enter your own HTTPS URL and optional username/tenant/domain:
+
+```powershell
+Netbrain_Lookup --init-config
+Netbrain_Lookup --edit-config
+Netbrain_Lookup --show-config
+```
+
+Default file: `~/.netbrain_lookup/config.yaml` (Windows: `%USERPROFILE%\.netbrain_lookup\config.yaml`).
+See `examples/config.example.yaml`. All fields are optional. Passwords/tokens are rejected.
+`--config FILE` uses a separate file instead of the default. `--no-config` skips it.
+Explicit CLI flags override YAML, including `--secure` to re-enable TLS validation and
+`--standard` to override a saved fast/deep mode. Missing settings use built-in defaults
+or normal prompts. The TUI loads the same file; **Save configuration** explicitly replaces
+its non-secret settings. Demo mode ignores local config and cannot save it.
+Never commit your personal configuration.
+
+```powershell
+Netbrain_Lookup -ho 192.0.2.10
+Netbrain_Lookup -hf hosts.txt -o Report.csv
+Netbrain_Lookup --config lab.yaml -hf hosts.txt
+Netbrain_Lookup
+```

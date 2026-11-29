@@ -1,4 +1,4 @@
-# Netbrain Lookup 1.0.1
+# Netbrain Lookup 1.0.2
 
 Herramienta de solo consulta para localizar endpoints por IPv4 o MAC mediante NetBrain. Migración de la versión de desarrollo 2.6.4 RC4.
 
@@ -32,3 +32,21 @@ Limitaciones: IPv4/MAC solamente, TXT de entrada. El motor conserva coincidencia
 ## 1.0.1
 
 `Netbrain_Lookup -ho 192.0.2.10 -u USERNAME` displays results only / solo muestra resultados. `-o Report.csv` saves CSV and LOG / guarda CSV y LOG. `--log Debug.log` saves only diagnostics / solo diagnóstico. `--interactive --prompt-password` reads the password with getpass before opening the interface, for troubleshooting HTTP 401; it does not guarantee authentication. The TUI supports Authentication ID and optional password visibility. No credentials are written to reports intentionally. Do not share sensitive runtime data.
+
+## Configuración persistente (1.0.2)
+
+```powershell
+Netbrain_Lookup --init-config
+Netbrain_Lookup --edit-config
+Netbrain_Lookup --show-config
+```
+
+Edita la URL y, opcionalmente, usuario, tenant y domain en
+`%USERPROFILE%\.netbrain_lookup\config.yaml` (en otros sistemas: `~/.netbrain_lookup/config.yaml`).
+Consulta `examples/config.example.yaml`. No se admiten contraseñas ni tokens.
+Luego ejecuta `Netbrain_Lookup -ho 192.0.2.10` o `Netbrain_Lookup -hf hosts.txt`.
+Los argumentos CLI tienen prioridad sobre el YAML. `--config lab.yaml` sustituye el archivo
+por defecto; `--no-config` lo ignora. `--secure` reactiva la verificación TLS si se guardó
+insecure: true. La interfaz carga el mismo archivo y permite guardar explícitamente
+sus campos no secretos con **Save configuration**. No se guardan IP/MAC de búsqueda,
+rutas de reportes, passwords ni tokens. El modo demo no lee ni guarda configuración.

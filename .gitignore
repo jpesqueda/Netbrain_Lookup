@@ -10,3 +10,8 @@ build/
 *_Raw.json
 Reports/
 hosts.txt
+
+# Local connection settings (never commit)
+config.yaml
+config.yml
+.netbrain_lookup/

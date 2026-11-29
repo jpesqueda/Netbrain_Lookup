@@ -7,7 +7,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import (Button, Collapsible, DataTable, Footer, Header, Input,
                              Label, ProgressBar, RichLog, Select, Static, Switch)
-from . import engine, __version__
+from . import engine, config, __version__
 from .cli import execute
 
 TABLE_COLUMNS = [
@@ -76,6 +76,8 @@ class LookupApp(App):
                 yield Input(value=a.tenant or "", id="tenant")
                 yield Label("Domain (name or ID; optional if only one)")
                 yield Input(value=a.domain or "", id="domain")
+                yield Button("Save configuration", id="save-config", disabled=a.no_config or a.demo)
+                yield Static("Save non-secret connection and advanced settings to local YAML.", markup=False)
             with Collapsible(title="Search input", collapsed=False, id="search-input"):
                 yield Select([("Single IP / MAC", "host"), ("Hosts file", "file")],
                              value="file" if a.hosts_file else "host", allow_blank=False, id="source")
@@ -155,6 +157,8 @@ class LookupApp(App):
         key = event.button.id
         if key == "start":
             self.start_lookup()
+        elif key == "save-config":
+            self.save_configuration()
         elif key == "new":
             self.action_new_lookup()
         elif key == "exit":
@@ -162,6 +166,38 @@ class LookupApp(App):
         elif key in ("expand", "collapse"):
             for widget in self.query(Collapsible):
                 widget.collapsed = key == "collapse"
+
+    def save_configuration(self):
+        if self.running or self.args.no_config or self.args.demo:
+            return
+        try:
+            # Only these allowlisted fields are written; password and token
+            # widgets, search targets and output paths are never read here.
+            mode = self.query_one("#mode", Select).value
+            values = {
+                "url": self.field("url") or None,
+                "username": self.field("username") or None,
+                "tenant": self.field("tenant") or None,
+                "domain": self.field("domain") or None,
+                "auth_id": self.field("auth-id") or None,
+                "insecure": self.query_one("#insecure", Switch).value,
+                "ca_file": self.args.ca_file,
+                "workers": int(self.field("workers")),
+                "timeout": int(self.field("timeout")),
+                "retries": int(self.field("retries")),
+                "retry_backoff": self.args.retry_backoff,
+                "mac_style": self.args.mac_style,
+                "search_mode": mode,
+            }
+            # Do not silently replace a malformed file.
+            config.load(self.args.config_path)
+            path = config.save(self.args.config_path, values)
+            self.notify(f"Configuration saved: {path}")
+            self.query_one("#state", Static).update(f"Configuration saved: {path}")
+        except config.ConfigError as exc:
+            self.notify(str(exc), severity="error")
+        except (ValueError, OSError):
+            self.notify("Invalid configuration values or unable to save file.", severity="error")
 
     def action_safe_quit(self):
         if self.running:

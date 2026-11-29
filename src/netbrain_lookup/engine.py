@@ -125,7 +125,7 @@ ONEIP_DEEP_OFFSET_LIMIT = 20000
 DEFAULT_MAC_QUERY_STYLE = "dotted-lower"
 DEFAULT_RETRIES = 3
 DEFAULT_RETRY_BACKOFF = 1.0
-VERSION = "Netbrain_Lookup 1.0.1"
+VERSION = "Netbrain_Lookup 1.0.2"
 console = Console(markup=False) if Console else None
 DEFAULT_ENDPOINTS = [
     "/ServicesAPI/API/V1/CMDB/Devices/ConnectedSwitchPorts",
@@ -226,7 +226,7 @@ def init_runtime_log(path: Path) -> None:
     LOG_PATH = path
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as handle:
-        handle.write("Netbrain_Lookup v1.0.1 - Runtime Diagnostic Log\n")
+        handle.write("Netbrain_Lookup v1.0.2 - Runtime Diagnostic Log\n")
         handle.write(f"Started: {datetime.now().isoformat(timespec='seconds')}\n")
         handle.write("=" * 78 + "\n")
 
@@ -996,38 +996,50 @@ def main(args=None) -> int:
 # ============================================================================
 
 def parse_args(argv=None) -> argparse.Namespace:
+    from . import config
     examples = """USAGE
-  python Netbrain_Lookup.py [connection options] -ho TARGET [output options]
-  python Netbrain_Lookup.py [connection options] -hf FILE   [output options]
-  python Netbrain_Lookup.py [connection options]            # prompts for missing values
+  Netbrain_Lookup [connection options] -ho TARGET [output options]
+  Netbrain_Lookup [connection options] -hf FILE   [output options]
+  Netbrain_Lookup [connection options]            # prompts for missing values
 
 EXAMPLES
   # Single IPv4 target
-  python Netbrain_Lookup.py --url https://netbrain.example.local -ho 192.168.1.10 -u USERNAME
+  Netbrain_Lookup --url https://netbrain.example.local -ho 192.168.1.10 -u USERNAME
 
   # Single MAC target
-  python Netbrain_Lookup.py --url https://netbrain.example.local -ho aa:aa:aa:aa:aa:aa -u USERNAME
+  Netbrain_Lookup --url https://netbrain.example.local -ho aa:aa:aa:aa:aa:aa -u USERNAME
 
   # Multiple targets from a text file
-  python Netbrain_Lookup.py --url https://netbrain.example.local -hf hosts.txt -u USERNAME
+  Netbrain_Lookup --url https://netbrain.example.local -hf hosts.txt -u USERNAME
 
   # Explicit CSV report name (Report.log is created automatically)
-  python Netbrain_Lookup.py --url https://netbrain.example.local -hf hosts.txt -u USERNAME -o Report.csv
+  Netbrain_Lookup --url https://netbrain.example.local -hf hosts.txt -u USERNAME -o Report.csv
 
   # Output directory (creates reports/Netbrain_Lookup_Report.csv and .log)
-  python Netbrain_Lookup.py --url https://netbrain.example.local -hf hosts.txt -u USERNAME -o reports
+  Netbrain_Lookup --url https://netbrain.example.local -hf hosts.txt -u USERNAME -o reports
 
   # Explicitly overwrite an existing report/log
-  python Netbrain_Lookup.py --url https://netbrain.example.local -hf hosts.txt -u USERNAME -o Report.csv --overwrite
+  Netbrain_Lookup --url https://netbrain.example.local -hf hosts.txt -u USERNAME -o Report.csv --overwrite
 
   # Explicit password (not recommended because it may remain in shell history)
-  python Netbrain_Lookup.py --url https://netbrain.example.local -ho 192.168.1.20 -u USERNAME -p PASSWORD
+  Netbrain_Lookup --url https://netbrain.example.local -ho 192.168.1.20 -u USERNAME -p PASSWORD
 
   # Generic tenant/domain example
-  python Netbrain_Lookup.py --url https://netbrain.example.local -hf hosts.txt -u USERNAME --tenant LAB-TENANT --domain LAB-DOMAIN
+  Netbrain_Lookup --url https://netbrain.example.local -hf hosts.txt -u USERNAME --tenant LAB-TENANT --domain LAB-DOMAIN
 
   # TLS validation disabled for a lab/self-signed certificate
-  python Netbrain_Lookup.py --url https://netbrain.example.local -hf hosts.txt -u USERNAME --insecure
+  Netbrain_Lookup --url https://netbrain.example.local -hf hosts.txt -u USERNAME --insecure
+
+CONFIGURATION EXAMPLES
+  Netbrain_Lookup --init-config
+  Netbrain_Lookup --edit-config
+  Netbrain_Lookup --show-config
+  Netbrain_Lookup -ho 192.0.2.10
+  Netbrain_Lookup --config lab.yaml -hf hosts.txt
+  Netbrain_Lookup --no-config --url https://netbrain.example.local -ho 192.0.2.10
+  Default file: ~/.netbrain_lookup/config.yaml
+  CLI options override the selected YAML file. Passwords/tokens are not supported.
+  A custom --config replaces (does not merge with) the default file.
 
 INPUT RULES
   -ho/--host and -hf/--host_file are mutually exclusive and cannot be used together.
@@ -1051,6 +1063,14 @@ GENERIC TEST DATA
     )
     p.add_argument("--version", action="version", version=f"{VERSION}\nAuthor: Peskicorp")
 
+    cfg = p.add_argument_group("CONFIGURATION OPTIONS")
+    location = cfg.add_mutually_exclusive_group()
+    location.add_argument("--config", metavar="FILE", help="Use a custom YAML configuration instead of the default")
+    location.add_argument("--no-config", action="store_true", help="Ignore saved configuration")
+    actions = cfg.add_mutually_exclusive_group()
+    actions.add_argument("--init-config", action="store_true", help="Create a configuration template without overwriting")
+    actions.add_argument("--show-config", action="store_true", help="Show effective non-secret configuration and exit")
+    actions.add_argument("--edit-config", action="store_true", help="Open configuration in the system text editor")
     connection = p.add_argument_group("CONNECTION")
     connection.add_argument("--url", help="NetBrain base URL; prompted if omitted (example: https://netbrain.example.local)")
 
@@ -1077,7 +1097,9 @@ GENERIC TEST DATA
     auth.add_argument("--auth-id", help="authentication_id when required by the NetBrain environment")
 
     ssl_options = p.add_argument_group("SSL OPTIONS")
-    ssl_options.add_argument("--insecure", action="store_true", help="Disable TLS certificate verification; warning is written to the .log file")
+    tls_mode = ssl_options.add_mutually_exclusive_group()
+    tls_mode.add_argument("--insecure", action="store_true", default=None, help="Disable TLS certificate verification")
+    tls_mode.add_argument("--secure", dest="insecure", action="store_false", default=None, help="Enable TLS verification, overriding saved insecure mode")
 
     output = p.add_argument_group("OUTPUT OPTIONS")
     output.add_argument(
@@ -1145,6 +1167,39 @@ GENERIC TEST DATA
     p.add_argument("--workers", type=int, choices=range(1,21), metavar="1-20", default=5)
     p.add_argument("--no-table", action="store_true", help="Suppress terminal results table")
     args = p.parse_args(argv)
+    if args.no_config and (args.init_config or args.edit_config):
+        p.error("--no-config cannot be combined with configuration creation or editing")
+    args.config_path = Path(args.config).expanduser().resolve() if args.config else config.default_path()
+    # Parse explicit CLI values separately from parser defaults, so explicit
+    # flags always win, including flags equal to the normal default.
+    explicit = argparse.Namespace()
+    original_defaults = [(action, action.default) for action in p._actions]
+    try:
+        for action, _ in original_defaults:
+            action.default = argparse.SUPPRESS
+        explicit = p.parse_args(argv)
+    finally:
+        for action, default in original_defaults:
+            action.default = default
+    values = {}
+    if not (args.no_config or args.init_config or args.edit_config or args.demo):
+        try:
+            values = config.load(args.config_path, required=bool(args.config))
+        except config.ConfigError as exc:
+            p.error(str(exc))
+    for key, value in values.items():
+        if key != "search_mode" and not hasattr(explicit, key):
+            setattr(args, key, value)
+    if not any(hasattr(explicit, k) for k in ("fast", "standard", "deep")):
+        mode = values.get("search_mode", "standard")
+        args.fast, args.standard, args.deep = mode == "fast", mode == "standard", mode == "deep"
+    if hasattr(explicit, "insecure") and args.insecure:
+        # An explicit insecure override must not retain a saved CA bundle.
+        if not hasattr(explicit, "ca_file"):
+            args.ca_file = None
+    if hasattr(explicit, "ca_file") and not hasattr(explicit, "insecure"):
+        args.insecure = False
+    args.insecure = bool(args.insecure)
     if args.prompt_password and (not args.interactive or args.demo or args.password is not None):
         p.error("--prompt-password requires --interactive and cannot be combined with -p or --demo")
     if args.timeout < 1 or not 0 <= args.retries <= 10 or not 0 <= args.retry_backoff <= 60:

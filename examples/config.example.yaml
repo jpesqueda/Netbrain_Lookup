@@ -1,0 +1,12 @@
+# Example only; copy to your local configuration file and edit.
+url: https://netbrain.example.local
+username: USERNAME
+tenant: LAB-TENANT
+domain: LAB-DOMAIN
+insecure: false
+workers: 5
+timeout: 30
+retries: 3
+retry_backoff: 1.0
+mac_style: dotted-lower
+search_mode: standard

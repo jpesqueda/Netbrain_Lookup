@@ -6,3 +6,5 @@ Python 3.10+, Windows/VS Code, Rich and Textual. One shared engine, CLI entrypoi
 Known constraints: cached NetBrain data, domain/permissions scope, 20,000 offset limit, no universal guarantee of coverage, distinct direct matches exported; fallback is not exhaustive, no Excel or saved connection profiles. Test live with R12.3 before production. CI includes synthetic unit tests and TUI mount test.
 
 1.0.1: optional output (screen only by default), rounded UI, Authentication ID field and alternate secure getpass capture. HTTP 401 root cause not confirmed against real server.
+
+1.0.2: shared persistent YAML config, explicit CLI override, local editor and TUI save. Config is local and allowlisted; no credentials beyond optional username/auth ID; no password or token.

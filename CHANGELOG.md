@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2
+- Local YAML configuration with default and custom file support.
+- Configuration creation, editing and effective settings display in CLI.
+- Shared TUI settings and explicit save; no passwords or tokens stored.
+- CLI precedence, --secure override and config validation tests.
+
+
 ## 1.0.1
 - Output is optional; without -o no CSV or automatic log is generated.
 - Explicit --log and --raw-json remain independently available.
