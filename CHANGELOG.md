@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3
+- Hostname/FQDN, mixed input, managed wildcard and opt-in DNS correlation.
+- Pre-authenticate full TUI using CLI connection path and reuse session.
+- Hybrid CLI collapsible surrounding sections; unchanged result table.
+- Additional device attributes and regression tests.
+
+
 ## 1.0.2
 - Local YAML configuration with default and custom file support.
 - Configuration creation, editing and effective settings display in CLI.

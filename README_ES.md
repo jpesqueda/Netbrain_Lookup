@@ -50,3 +50,7 @@ por defecto; `--no-config` lo ignora. `--secure` reactiva la verificación TLS s
 insecure: true. La interfaz carga el mismo archivo y permite guardar explícitamente
 sus campos no secretos con **Save configuration**. No se guardan IP/MAC de búsqueda,
 rutas de reportes, passwords ni tokens. El modo demo no lee ni guarda configuración.
+
+## 1.0.3
+
+Búsqueda por hostname/FQDN, IP y MAC mezclados. `--wildcard` permite comodines de inventario administrado; `--resolve-dns` habilita resolución DNS local opcional y correlación por IP. `--view blocks` conserva la tabla de nueve columnas y solo colapsa las secciones anteriores y posteriores. `view: blocks` en YAML lo activa de forma persistente; `--view classic` y `--non-interactive` mantienen salida estática. El modo Textual completo autentica antes de abrir la interfaz y reutiliza la sesión; cierre al salir. El login inicial ocurre antes del log de cada búsqueda. Validación real pendiente.

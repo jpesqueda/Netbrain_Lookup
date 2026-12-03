@@ -44,9 +44,10 @@ class LookupApp(App):
     """
     BINDINGS = [("ctrl+q", "safe_quit", "Exit"), ("f2", "new_lookup", "New lookup")]
 
-    def __init__(self, args):
+    def __init__(self, args, session=None):
         super().__init__()
         self.args = args
+        self.session = session
         self._prompted_password = args.password if getattr(args, 'password_source', None) == 'GETPASS' else None
         if self._prompted_password is not None:
             args.password = None
@@ -58,35 +59,41 @@ class LookupApp(App):
         a = self.args
         yield Header()
         with VerticalScroll(id="body"):
-            with Collapsible(title="Connection settings", collapsed=False, id="connection"):
+            with Collapsible(title="Connected & Authenticated" if self.session else "Connection settings", collapsed=bool(self.session), id="connection"):
+                if self.session:
+                    yield Static(f"Authenticated: {self.session.domain_label}", markup=False)
                 yield Label("NetBrain HTTPS URL")
-                yield Input(value=a.url or "", placeholder="https://netbrain.example.local", id="url")
+                yield Input(value=a.url or "", placeholder="https://netbrain.example.local", id="url", disabled=bool(self.session))
                 yield Label("Username")
-                yield Input(value=a.username or "", id="username")
+                yield Input(value=a.username or "", id="username", disabled=bool(self.session))
                 yield Label("Password")
                 yield Input(password=True, value=a.password or "", placeholder="Captured via secure prompt" if self._prompted_password else "Enter password", id="password")
                 yield Label("Show password")
                 yield Switch(value=False, id="show-password")
                 yield Label("Authentication ID (optional)")
-                yield Input(value=a.auth_id or "", id="auth-id")
+                yield Input(value=a.auth_id or "", id="auth-id", disabled=bool(self.session))
                 yield Static("Leave Authentication ID empty for the default method.", id="auth-hint", markup=False)
                 yield Label("Disable TLS validation (unsafe)")
-                yield Switch(value=a.insecure, id="insecure")
+                yield Switch(value=a.insecure, id="insecure", disabled=bool(self.session))
                 yield Label("Tenant (name or ID; optional if only one)")
-                yield Input(value=a.tenant or "", id="tenant")
+                yield Input(value=a.tenant or "", id="tenant", disabled=bool(self.session))
                 yield Label("Domain (name or ID; optional if only one)")
-                yield Input(value=a.domain or "", id="domain")
+                yield Input(value=a.domain or "", id="domain", disabled=bool(self.session))
                 yield Button("Save configuration", id="save-config", disabled=a.no_config or a.demo)
                 yield Static("Save non-secret connection and advanced settings to local YAML.", markup=False)
             with Collapsible(title="Search input", collapsed=False, id="search-input"):
-                yield Select([("Single IP / MAC", "host"), ("Hosts file", "file")],
+                yield Select([("Single IP / MAC / Hostname", "host"), ("Hosts file", "file")],
                              value="file" if a.hosts_file else "host", allow_blank=False, id="source")
-                yield Input(value=a.hosts_file or a.host or "", placeholder="IP, MAC or file path", id="target")
+                yield Input(value=a.hosts_file or a.host or "", placeholder="IP, MAC, hostname or file path", id="target")
                 yield Label("Output CSV or directory (optional)")
                 yield Input(value=a.output or "", placeholder="Leave blank for screen-only results", id="output")
                 yield Label("Diagnostic log (optional)")
                 yield Input(value=a.log or "", placeholder="Automatic with CSV; otherwise optional", id="log-path")
             with Collapsible(title="Advanced settings", collapsed=True):
+                yield Label("Wildcard hostname (managed devices)")
+                yield Switch(value=a.wildcard, id="wildcard")
+                yield Label("Optional local DNS resolution")
+                yield Switch(value=a.resolve_dns, id="resolve-dns")
                 yield Label("Search mode")
                 yield Select([("Fast", "fast"), ("Standard", "standard"), ("Deep", "deep")],
                              value="fast" if a.fast else "deep" if a.deep else "standard",
@@ -126,7 +133,13 @@ class LookupApp(App):
 
     def on_mount(self):
         self.query_one("#results", DataTable).add_columns(*(name for name, _ in TABLE_COLUMNS))
-        self.query_one("#password", Input).focus()
+        if self.session:
+            self.query_one("#password", Input).display = False
+            self.query_one("#show-password", Switch).display = False
+            self.query_one("#target", Input).focus()
+            self.query_one("#state", Static).update("Connected & Authenticated")
+        else:
+            self.query_one("#password", Input).focus()
         self.args.password = None
         if self.args.demo:
             rows = []
@@ -188,6 +201,7 @@ class LookupApp(App):
                 "retry_backoff": self.args.retry_backoff,
                 "mac_style": self.args.mac_style,
                 "search_mode": mode,
+                "view": self.args.view,
             }
             # Do not silently replace a malformed file.
             config.load(self.args.config_path)
@@ -225,7 +239,7 @@ class LookupApp(App):
         self._prompted_password = None
         self.query_one("#password", Input).value = ""
         self.query_one("#show-password", Switch).value = False
-        self.query_one("#password", Input).focus()
+        self.query_one("#target" if self.session else "#password", Input).focus()
 
     def start_lookup(self):
         if self.running:
@@ -234,11 +248,11 @@ class LookupApp(App):
         a.url, a.username = self.field("url"), self.field("username")
         typed = self.query_one("#password", Input).value
         a.password = typed if typed else self._prompted_password
-        a.password_source = "TUI_INPUT" if typed else "GETPASS"
+        a.password_source = "PREAUTHENTICATED" if self.session else ("TUI_INPUT" if typed else "GETPASS")
         a.auth_id = self.field("auth-id") or None
         a.tenant, a.domain = self.field("tenant") or None, self.field("domain") or None
         target = self.field("target")
-        if not all((a.url, a.username, a.password, target)):
+        if not target or (not self.session and not all((a.url, a.username, a.password))):
             self.query_one("#state", Static).update("ERROR: URL, username, password and target are required.")
             return
         a.hosts_file = target if self.query_one("#source", Select).value == "file" else None
@@ -261,6 +275,8 @@ class LookupApp(App):
         if a.insecure and a.ca_file:
             self.query_one("#state", Static).update("ERROR: CA file and insecure mode conflict.")
             return
+        a.wildcard = self.query_one("#wildcard", Switch).value
+        a.resolve_dns = self.query_one("#resolve-dns", Switch).value
         a.overwrite = self.query_one("#overwrite", Switch).value
         a.non_interactive = True
         self._prompted_password = None
@@ -285,7 +301,7 @@ class LookupApp(App):
         engine.EVENT = lambda kind, data: self.call_from_thread(self.receive, kind, data)
         code = 1
         try:
-            code = execute(args)
+            code = execute(args, session=self.session)
         finally:
             engine.EVENT = None
             self.call_from_thread(self.finished, code)
@@ -307,7 +323,7 @@ class LookupApp(App):
             types = counts
             methods = Counter(r["lookup_method"] for r in self.rows)
             self.query_one("#v-input", Static).update(
-                f"Total targets: {counts['total']}\nIP targets: {types['IP']}\nMAC targets: {types['MAC']}\nWorkers: {data['workers']}\nMode: {data['mode']}")
+                f"Total targets: {counts['total']}\nIP targets: {types['IP']}\nMAC targets: {types['MAC']}\nHostname targets: {types['HOSTNAME']}\nWorkers: {data['workers']}\nMode: {data['mode']}")
             self.query_one("#v-summary", Static).update(
                 f"Found: {counts['found']}\nNot found: {counts['not-found']}\nErrors: {counts['error']}\nOther: {counts['other']}\nResult rows: {len(self.rows)}")
             self.query_one("#v-output-summary", Static).update(
@@ -325,8 +341,10 @@ class LookupApp(App):
     def finished(self, code):
         self.running = False
         self.last_code = code
-        self.query_one("#start", Button).disabled = False
-        if code == 0:
+        self.query_one("#start", Button).disabled = code == 3 and self.session is not None
+        if code == 3 and self.session is not None:
+            self.query_one("#state", Static).update("Session rejected. Exit and reopen to authenticate again.")
+        elif code == 0:
             self.query_one("#state", Static).update("Lookup completed successfully.")
         elif self.rows:
             self.query_one("#state", Static).update("Lookup completed with errors. See diagnostic log.")

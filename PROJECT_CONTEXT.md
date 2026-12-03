@@ -8,3 +8,5 @@ Known constraints: cached NetBrain data, domain/permissions scope, 20,000 offset
 1.0.1: optional output (screen only by default), rounded UI, Authentication ID field and alternate secure getpass capture. HTTP 401 root cause not confirmed against real server.
 
 1.0.2: shared persistent YAML config, explicit CLI override, local editor and TUI save. Config is local and allowlisted; no credentials beyond optional username/auth ID; no password or token.
+
+1.0.3: hostname/FQDN lookup, managed wildcard, opt-in local DNS, pre-authenticated full TUI, --view blocks with fixed CLI results table. Classic remains default. Live validation pending.

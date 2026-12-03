@@ -18,7 +18,7 @@ class LookupTests(unittest.TestCase):
     def test_input_deduplication(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"hosts.txt"
-            p.write_text("192.0.2.1\naabb.ccdd.eeff\nAA:BB:CC:DD:EE:FF\ninvalid\n")
+            p.write_text("192.0.2.1\naabb.ccdd.eeff\nAA:BB:CC:DD:EE:FF\ninvalid!\n")
             targets=engine.load_targets(p)
             self.assertEqual(len(targets),3)
             self.assertEqual(targets[-1]["type"],"INVALID")
@@ -87,3 +87,38 @@ class LookupTests(unittest.TestCase):
         self.assertEqual(engine.resolve_output_paths(None,"debug.log"),(None,Path("debug.log")))
         self.assertEqual(engine.resolve_output_paths("Report.csv",None),(Path("Report.csv"),Path("Report.log")))
         self.assertEqual(engine.existing_output_conflicts(None,None,None),[])
+
+    def test_hostname_targets(self):
+        for name in ("LAB-SW-01","server.example.local","LAB-SW-*"):
+            self.assertEqual(engine.make_target(name)["type"],"HOSTNAME")
+        self.assertEqual(engine.make_target("192.0.2.999")["type"],"INVALID")
+
+    def test_hostname_cmdb(self):
+        class Fake:
+            last_error=None
+            def try_call(self, method, path, **kw):
+                return {"statusCode":790200,"devices":[{"name":"LAB-SW-01","mgmtIP":"192.0.2.101","model":"C9300","ver":"17.12.4"}]}
+        rows, _=engine.hostname_lookup(Fake(),engine.make_target("lab-sw-01"))
+        self.assertEqual(rows[0]["status"],"found")
+        self.assertEqual(rows[0]["management_ip"],"192.0.2.101")
+        self.assertEqual(rows[0]["switch_name"],"")
+        self.assertEqual(rows[0]["software_version"],"17.12.4")
+
+    def test_hostname_dns(self):
+        class Fake:
+            last_error=None
+            def try_call(self, method, path, **kw):
+                if path.endswith("/Devices"):
+                    return {"statusCode":790200,"devices":[]}
+                return {"statusCode":790200,"OneIPList":[{"dns":"server.example.local","ip":"192.0.2.20","switchName":"LAB-SW","portName":"Gi1/0/24"}]}
+        rows,_=engine.hostname_lookup(Fake(),engine.make_target("server.example.local"))
+        self.assertEqual(rows[0]["lookup_method"],"ONEIP_DNS")
+        self.assertEqual(rows[0]["switch_port"],"Gi1/0/24")
+
+    def test_hostname_error_not_miss(self):
+        class Fake:
+            last_error=None
+            def try_call(self,*a,**kw):
+                return None
+        rows,_=engine.hostname_lookup(Fake(),engine.make_target("LAB-SW-01"))
+        self.assertEqual(rows[0]["status"],"error")

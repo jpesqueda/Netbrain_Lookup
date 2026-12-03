@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "netbrain-lookup"
-version = "1.0.2"
-description = "NetBrain IP/MAC endpoint lookup with CLI and interactive terminal UI"
+version = "1.0.3"
+description = "NetBrain IP/MAC/hostname endpoint lookup with CLI and interactive terminal UI"
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{name = "Peskicorp"}]

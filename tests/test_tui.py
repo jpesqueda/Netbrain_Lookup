@@ -37,3 +37,19 @@ class TUITests(unittest.IsolatedAsyncioTestCase):
                 app.save_configuration()
                 self.assertEqual(config.load(path)["username"],"LAB-USER")
                 self.assertNotIn("SYNTHETIC-SECRET",path.read_text())
+
+    async def test_cli_table_never_collapses(self):
+        from netbrain_lookup.results_view import ResultsApp
+        from netbrain_lookup import engine
+        from textual.widgets import Collapsible
+        result={"rows":[engine.empty_row(engine.make_target("LAB-SW-01"),"found")],
+                "output":"Not requested","log":"Not requested","elapsed":1,"errors":False}
+        app=ResultsApp(result,[])
+        async with app.run_test(size=(120,40)) as pilot:
+            await pilot.pause()
+            app.action_collapse_all()
+            await pilot.pause()
+            table=app.query_one("#results-table")
+            self.assertEqual(table.row_count,1)
+            self.assertFalse(any(isinstance(p,Collapsible) for p in table.ancestors))
+            self.assertTrue(all(w.collapsed for w in app.query(Collapsible)))

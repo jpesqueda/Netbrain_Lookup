@@ -82,6 +82,7 @@ Code Sections:
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import os
 import tempfile
 import threading
@@ -125,7 +126,7 @@ ONEIP_DEEP_OFFSET_LIMIT = 20000
 DEFAULT_MAC_QUERY_STYLE = "dotted-lower"
 DEFAULT_RETRIES = 3
 DEFAULT_RETRY_BACKOFF = 1.0
-VERSION = "Netbrain_Lookup 1.0.2"
+VERSION = "Netbrain_Lookup 1.0.3"
 console = Console(markup=False) if Console else None
 DEFAULT_ENDPOINTS = [
     "/ServicesAPI/API/V1/CMDB/Devices/ConnectedSwitchPorts",
@@ -176,6 +177,11 @@ COLS = [
     "vendor",
     "model",
     "serial",
+    "management_ip",
+    "management_interface",
+    "software_version",
+    "last_discovery",
+    "last_update",
     "source_api",
     "notes",
 ]
@@ -202,6 +208,7 @@ IGNORE_KEYS = {"statuscode", "statusdescription", "status", "message", "error", 
 LOG_PATH: Path | None = None
 RUN_START_MONOTONIC: float | None = None
 EVENT = None
+OBSERVER = None
 NO_PROMPT = False
 SECRETS = set()
 LOG_LOCK = threading.Lock()
@@ -209,6 +216,8 @@ LOG_LOCK = threading.Lock()
 def emit(kind, data):
     if EVENT is not None:
         EVENT(kind, data)
+    if OBSERVER is not None:
+        OBSERVER(kind, data)
 
 def redact(message):
     for secret in sorted(SECRETS.copy(), key=len, reverse=True):
@@ -226,7 +235,7 @@ def init_runtime_log(path: Path) -> None:
     LOG_PATH = path
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as handle:
-        handle.write("Netbrain_Lookup v1.0.2 - Runtime Diagnostic Log\n")
+        handle.write("Netbrain_Lookup v1.0.3 - Runtime Diagnostic Log\n")
         handle.write(f"Started: {datetime.now().isoformat(timespec='seconds')}\n")
         handle.write("=" * 78 + "\n")
 
@@ -745,14 +754,34 @@ def log_execution_summary(
             f"inventory_errors={fallback_stats.get('inventory_errors', 0)}, coverage={coverage}.",
         )
 
-def main(args=None) -> int:
+def authenticate(args):
+    """One connection path for classic CLI and pre-authenticated TUI."""
+    say("[+] Validating NetBrain connectivity...", style="green")
+    say(f"    URL    : {args.url}", style="green")
+    nb = NetBrain(args.url, args.username, args.password, args)
+    args.password = None
+    try:
+        nb.validate_connection()
+        say("[+] Connecting to NetBrain API...", style="green")
+        nb.login()
+        say("    Login  : Successful", style="green")
+        say("    Token  : Received", style="green")
+        select_domain(nb, args.tenant, args.domain)
+        return nb
+    except BaseException:
+        nb.logout()
+        raise
+
+
+def main(args=None, session=None) -> int:
     global LOG_PATH, RUN_START_MONOTONIC, NO_PROMPT
     LOG_PATH = None
     RUN_START_MONOTONIC = None
-    SECRETS.clear()
+    if session is None:
+        SECRETS.clear()
     args = args or parse_args()
     NO_PROMPT = args.non_interactive
-    if args.password is None and args.non_interactive:
+    if session is None and args.password is None and args.non_interactive:
         args.password_source = 'ENVIRONMENT'
     if args.fast:
         args.no_switch_fallback = True
@@ -762,7 +791,7 @@ def main(args=None) -> int:
         args.workers = 1
     if args.non_interactive and (not args.url or not args.username or (not args.oneip_info and not (args.host or args.hosts_file))):
         return report_error("Non-interactive mode requires URL, username and input.", 2)
-    if args.non_interactive and args.password is None:
+    if session is None and args.non_interactive and args.password is None:
         args.password = os.environ.get("NETBRAIN_PASSWORD")
         if not args.password:
             return report_error("Set NETBRAIN_PASSWORD for non-interactive authentication.", 2)
@@ -823,12 +852,13 @@ def main(args=None) -> int:
             "but certificate authenticity is not verified.",
         )
 
-    if args.password is None:
-        args.password = getpass.getpass("NetBrain Password: ")
-        args.password_source = "GETPASS"
-    if not args.password:
-        return report_error("Password is required.", 2)
-    SECRETS.add(args.password)
+    if session is None:
+        if args.password is None:
+            args.password = getpass.getpass("NetBrain Password: ")
+            args.password_source = "GETPASS"
+        if not args.password:
+            return report_error("Password is required.", 2)
+        SECRETS.add(args.password)
     log_event("INFO", f"Interface mode: {'TUI' if EVENT is not None else 'CLI'}")
     log_event("INFO", f"Password source: {getattr(args, 'password_source', 'CLI_OR_ENV')}")
     log_event("INFO", f"Authentication ID supplied: {'YES' if args.auth_id else 'NO'}")
@@ -869,6 +899,8 @@ def main(args=None) -> int:
             return report_error(f"Hosts file not found: {hosts_file}", 2)
     if not targets:
         return report_error("Hosts file contains no targets.", 2)
+    if not args.wildcard and any(t["type"] == "HOSTNAME" and any(c in t["value"] for c in "*?") for t in targets):
+        return report_error("Wildcard hostname patterns require --wildcard.", 2)
 
     rows: list[dict[str, str]] = []
     raw: list[dict[str, Any]] = []
@@ -882,26 +914,22 @@ def main(args=None) -> int:
     valid_targets = [target for target in targets if target["type"] != "INVALID"]
     ip_count = sum(target["type"] == "IP" for target in valid_targets)
     mac_count = sum(target["type"] == "MAC" for target in valid_targets)
+    hostname_count = sum(target["type"] == "HOSTNAME" for target in valid_targets)
     for target in targets:
         debug_target(target["value"], target, args.verbose)
 
-    nb = NetBrain(args.url, args.username, args.password, args)
-    args.password = None
+    nb = session if session is not None else authenticate(args)
     progress = None
     progress_task = None
     try:
-        say("[+] Validating NetBrain connectivity...", style="green")
-        say(f"    URL    : {args.url}", style="green")
-        nb.validate_connection()
-        say("[+] Connecting to NetBrain API...", style="green")
-        nb.login()
-        say("    Login  : Successful", style="green")
-        say("    Token  : Received", style="green")
-        select_domain(nb, args.tenant, args.domain)
-
+        if session is not None:
+            say("[+] Reusing authenticated NetBrain session...", style="green")
+            log_event("INFO", "Session authenticated before Textual; reusing token and domain.")
+            nb.timeout, nb.retries = args.timeout, args.retries
         say(f"[+] Searching {len(valid_targets)} endpoint(s)...", style="green")
         say(f"    IP lookup     : {ip_count} IP{'s' if ip_count != 1 else ''}", style="green")
         say(f"    MAC lookup    : {mac_count} MAC address{'es' if mac_count != 1 else ''}", style="green")
+        say(f"    Hostname lookup : {hostname_count}", style="green")
 
         # One concise progress bar covers both phases. Direct lookups account for
         # the first 90%; secondary MAC verification (when needed) completes 90-100%.
@@ -916,6 +944,8 @@ def main(args=None) -> int:
         def search_target(target):
             if target["type"] == "INVALID":
                 return [invalid_row(target)], []
+            if target["type"] == "HOSTNAME":
+                return hostname_lookup(nb, target, wildcard=args.wildcard, resolve_dns=args.resolve_dns, count=args.oneip_count)
             return lookup(nb, target, args.endpoint_path or DEFAULT_ENDPOINTS,
                           scan_oneip=args.oneip_scan and not args.no_oneip_scan,
                           oneip_count=args.oneip_count)
@@ -955,7 +985,8 @@ def main(args=None) -> int:
     finally:
         if progress:
             progress.stop()
-        nb.logout()
+        if session is None:
+            nb.logout()
 
     # Persist detailed warnings/errors to the runtime log, not to terminal output.
     log_raw_diagnostics(raw)
@@ -978,7 +1009,7 @@ def main(args=None) -> int:
         raw_path.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
         log_event("WARNING", "Raw JSON output can contain live network data; sanitize it before sharing.")
 
-    if EVENT is None and not args.no_table:
+    if EVENT is None and OBSERVER is None and not args.no_table:
         display_results(rows)
     has_errors = any(row["status"] == "error" for row in rows)
     display_search_summary(rows, output, log_path)
@@ -1030,6 +1061,14 @@ EXAMPLES
   # TLS validation disabled for a lab/self-signed certificate
   Netbrain_Lookup --url https://netbrain.example.local -hf hosts.txt -u USERNAME --insecure
 
+HOSTNAME AND DISPLAY EXAMPLES
+  Netbrain_Lookup -ho LAB-SW-01
+  Netbrain_Lookup -ho server01.example.local
+  Netbrain_Lookup -ho "LAB-SW-*" --wildcard
+  Netbrain_Lookup -ho LAB-SERVER-01 --resolve-dns
+  Netbrain_Lookup -hf hosts.txt --view blocks
+  Netbrain_Lookup -hf hosts.txt --view classic
+
 CONFIGURATION EXAMPLES
   Netbrain_Lookup --init-config
   Netbrain_Lookup --edit-config
@@ -1054,7 +1093,7 @@ GENERIC TEST DATA
 """
     p = argparse.ArgumentParser(
         description=(
-            "Netbrain_Lookup searches NetBrain endpoint information by IPv4 or MAC address.\n"
+            "Netbrain_Lookup searches NetBrain endpoint information by IPv4, MAC or hostname.\n"
             "Normal terminal output is intentionally concise; detailed diagnostics, warnings,\n"
             "partition/pagination information, and API errors are written to the .log file."
         ),
@@ -1079,12 +1118,12 @@ GENERIC TEST DATA
     target_input.add_argument(
         "-ho", "--host",
         dest="host",
-        help="Single IPv4 or MAC target; target type is detected automatically",
+        help="Single IPv4, MAC or hostname target; target type is detected automatically",
     )
     target_input.add_argument(
         "-hf", "--host_file", "--hosts-file", "--host-file",
         dest="hosts_file",
-        help="Text file containing multiple IPv4/MAC targets",
+        help="Text file containing multiple IPv4/MAC/hostname targets",
     )
 
     auth = p.add_argument_group("AUTHENTICATION")
@@ -1166,6 +1205,9 @@ GENERIC TEST DATA
     modes.add_argument("--deep", action="store_true", help="Enable optional global IP scan")
     p.add_argument("--workers", type=int, choices=range(1,21), metavar="1-20", default=5)
     p.add_argument("--no-table", action="store_true", help="Suppress terminal results table")
+    p.add_argument("--view", choices=("classic","blocks"), default="classic", help="Classic Rich output or Textual results table with collapsible surrounding sections")
+    p.add_argument("--wildcard", action="store_true", help="Allow * and ? in managed-device hostname queries (paged inventory)")
+    p.add_argument("--resolve-dns", action="store_true", help="Optional local DNS resolution for exact hostname misses; then look up IPv4 addresses")
     args = p.parse_args(argv)
     if args.no_config and (args.init_config or args.edit_config):
         p.error("--no-config cannot be combined with configuration creation or editing")
@@ -1200,6 +1242,8 @@ GENERIC TEST DATA
     if hasattr(explicit, "ca_file") and not hasattr(explicit, "insecure"):
         args.insecure = False
     args.insecure = bool(args.insecure)
+    if args.non_interactive or args.no_table or args.oneip_info:
+        args.view = "classic"
     if args.prompt_password and (not args.interactive or args.demo or args.password is not None):
         p.error("--prompt-password requires --interactive and cannot be combined with -p or --demo")
     if args.timeout < 1 or not 0 <= args.retries <= 10 or not 0 <= args.retry_backoff <= 60:
@@ -1238,6 +1282,7 @@ def select_domain(nb: NetBrain, tenant_arg: str | None, domain_arg: str | None) 
     )
     validate_status(response, "Domain selection")
     nb.current_domain = domain_payload.copy()
+    nb.domain_label = f"{tenant.get('tenantName')} / {domain.get('domainName')}"
     say(f"    Domain : {tenant.get('tenantName')} / {domain.get('domainName')}", style="green")
 
 
@@ -1288,7 +1333,7 @@ def load_targets(file_path: str | Path) -> list[dict[str, str]]:
 def add_target(
     targets: list[dict[str, str]], seen: set[tuple[str, str]], kind: str, value: str, original: str
 ) -> None:
-    key = (kind, value)
+    key = (kind, value.rstrip(".").casefold() if kind == "HOSTNAME" else value)
     if key not in seen:
         seen.add(key)
         targets.append({"type": kind, "value": value, "original": original})
@@ -1311,7 +1356,16 @@ def detect_target_type(target: str) -> str:
         ipaddress.ip_address(candidate)
         return "IP"
     except ValueError:
-        return "MAC" if MAC_RE.fullmatch(candidate) else "INVALID"
+        if MAC_RE.fullmatch(candidate):
+            return "MAC"
+        # Do not reinterpret malformed numeric IPv4 addresses as hostnames.
+        name = candidate.rstrip(".")
+        if not name or len(name) > 253 or re.fullmatch(r"[0-9.]+", name):
+            return "INVALID"
+        labels = name.split(".")
+        if all(1 <= len(part) <= 63 and re.fullmatch(r"[A-Za-z0-9*?](?:[A-Za-z0-9*?-]*[A-Za-z0-9*?])?", part) for part in labels):
+            return "HOSTNAME"
+        return "INVALID"
 
 
 def normalize_mac(mac: str) -> str:
@@ -1398,6 +1452,8 @@ def make_target(raw: str) -> dict[str, str]:
         value = normalize_mac(value)
     elif kind == "IP":
         value = str(ipaddress.ip_address(value))
+    elif kind == "HOSTNAME":
+        value = value.rstrip(".")
     return {"type": kind, "value": value, "original": raw.strip()}
 
 
@@ -1429,6 +1485,8 @@ def lookup(
     scan_oneip: bool = False,
     oneip_count: int = 1000,
 ) -> tuple[list[dict[str, str]], list[dict[str, Any]]]:
+    if target["type"] == "HOSTNAME":
+        return hostname_lookup(nb, target, count=oneip_count)
     raw: list[dict[str, Any]] = []
 
     direct_rows, direct_raw = connected_switch_port_lookup(nb, target)
@@ -1491,7 +1549,7 @@ def lookup(
         device = nb.try_call("GET", "/ServicesAPI/API/V1/CMDB/Devices", params={"ip": target["value"], "fullattr": 1})
         records = filter_target_records(records_from(device), target) if device else []
         if records:
-            row = row_from(target, records[0], "device-found-no-switchport", "/ServicesAPI/API/V1/CMDB/Devices")
+            row = managed_device_row(target, records[0])
             row["notes"] = "La IP aparece como dispositivo NetBrain, no como endpoint final."
             return [row], raw + [{"path": "/ServicesAPI/API/V1/CMDB/Devices", "response": device}]
 
@@ -1527,6 +1585,147 @@ def lookup(
     elif warnings:
         row["notes"] = "; ".join(warnings)
     return [row], raw
+
+
+def managed_device_row(target, record):
+    """Separate management identity from endpoint switch/port data."""
+    row = empty_row(target, "found")
+    def val(*keys):
+        return next((stringify(ci_get(record, k)) for k in keys if ci_get(record, k) is not None and ci_get(record, k) != ""), "")
+    row.update(endpoint_name=val("name","hostname"), management_ip=val("mgmtIP","managementIP"),
+               management_interface=val("mgmtIntf"), device_type=val("subTypeName","deviceTypeName"),
+               vendor=val("vendor"), model=val("model"), serial=val("sn","serialNumber"),
+               software_version=val("ver","softwareVersion"), site=val("site"), location=val("loc"),
+               last_discovery=val("lDiscoveryTime","lastDiscoverTime"), lookup_method="DEVICE_LOOKUP",
+               source_api="/ServicesAPI/API/V1/CMDB/Devices", verification="PRIMARY")
+    # The existing CLI table has one IP column; use management IP there for managed devices.
+    row["endpoint_ip"] = row["management_ip"]
+    return row
+
+
+def hostname_lookup(nb, target, *, wildcard=False, resolve_dns=False, count=1000):
+    """Exact CMDB name, then One-IP DNS; optional scoped wildcard or local DNS."""
+    raw, rows, failures = [], [], []
+    name = target["value"]
+    wanted = name.rstrip(".").casefold()
+    pattern = any(c in name for c in "*?")
+    cmdb = "/ServicesAPI/API/V1/CMDB/Devices"
+    oneip = "/ServicesAPI/API/V1/CMDB/Topology/OneIPTable"
+
+    def request(path, params, key):
+        try:
+            data = nb.try_call("GET", path, params=params)
+            if data is None:
+                raise NetBrainAPIError(str(nb.last_error or "No API response"))
+            validate_status(data, path)
+            records = ci_get(data, key)
+            if not isinstance(records, list) or any(not isinstance(r, dict) for r in records):
+                raise NetBrainAPIError("Missing or invalid " + key)
+            raw.append({"path": path, "params": params, "response": data})
+            return records, data
+        except NetBrainAPIError as exc:
+            failures.append(str(exc))
+            raw.append({"path":path,"params":params,"api_error":str(exc)})
+            return None, None
+
+    if pattern and not wildcard:
+        return [invalid_row(target)], []
+    offset, seen_pages, seen_ids = 0, set(), set()
+    while True:
+        params = {"version":1,"fullattr":1,"skip":offset,"limit":100}
+        if not pattern:
+            params.update(hostname=name, ignoreCase="true")
+        records, data = request(cmdb, params, "devices")
+        if records is None:
+            break
+        if not records:
+            break
+        fingerprint = json.dumps(records, sort_keys=True)
+        if fingerprint in seen_pages or len(records)>100:
+            failures.append("CMDB pagination incomplete")
+            break
+        seen_pages.add(fingerprint)
+        for rec in records:
+            actual = stringify(ci_get(rec,"name") or ci_get(rec,"hostname")).rstrip(".").casefold()
+            if (fnmatch.fnmatchcase(actual,wanted) if pattern else actual == wanted):
+                ident = stringify(ci_get(rec,"id")) or json.dumps(rec,sort_keys=True)
+                if ident in seen_ids:
+                    continue
+                seen_ids.add(ident)
+                row = managed_device_row(target,rec)
+                row["lookup_method"] = "HOSTNAME_WILDCARD" if pattern else "DIRECT_HOSTNAME"
+                rows.append(row)
+            elif not pattern:
+                failures.append("CMDB returned a nonmatching hostname")
+        offset += len(records)
+        if len(records)<100:
+            break
+        if offset >= 100000:
+            failures.append("CMDB inventory safety limit")
+            break
+
+    if not rows and not pattern:
+        # Exact DNS only. Offset cap respects observed deployment restriction.
+        offset, page_size = 0, max(1,min(count,1000))
+        seen_pages = set()
+        while offset < 20000:
+            records, _ = request(oneip, {"dns":name,"beginIndex":offset,"count":min(page_size,20000-offset)}, "OneIPList")
+            if records is None or not records:
+                break
+            fingerprint=json.dumps(records,sort_keys=True)
+            if fingerprint in seen_pages:
+                failures.append("One-IP DNS repeated page")
+                break
+            seen_pages.add(fingerprint)
+            for rec in records:
+                actual=stringify(ci_get(rec,"dns")).rstrip(".").casefold()
+                if actual != wanted:
+                    failures.append("One-IP DNS filter not verified")
+                    continue
+                row=row_from(target,rec,"found",oneip)
+                row["endpoint_name"]=stringify(ci_get(rec,"dns"))
+                row["lookup_method"]="ONEIP_DNS"
+                row["verification"]="PRIMARY"
+                # Use documented switch fields; do not derive a switch from the endpoint name.
+                row["switch_name"]=stringify(ci_get(rec,"switchName"))
+                row["switch_port"]=stringify(ci_get(rec,"portName"))
+                rows.append(row)
+            offset += len(records)
+            if len(records)<page_size:
+                break
+        else:
+            failures.append("One-IP DNS offset limit")
+
+    if not rows and resolve_dns and not pattern:
+        try:
+            addresses = sorted({r[4][0] for r in socket.getaddrinfo(name,None,socket.AF_INET)})
+        except OSError:
+            addresses = []
+            failures.append("Local DNS resolution failed")
+        for ip in addresses[:32]:
+            matches, detail = lookup(nb,make_target(ip),DEFAULT_ENDPOINTS,scan_oneip=False,oneip_count=count)
+            raw.extend(detail)
+            for row in matches:
+                if row["status"] == "found":
+                    row.update(target=name,target_type="HOSTNAME",lookup_method="DNS_IP_CORRELATION",
+                               verification="PRIMARY")
+                    rows.append(row)
+                elif row["status"]=="error":
+                    failures.append("IP correlation failed")
+        if len(addresses)>32:
+            failures.append("DNS address limit reached")
+
+    if rows:
+        if failures:
+            for row in rows:
+                row["verification"]="PARTIAL"
+                row["notes"]="; ".join(dict.fromkeys(failures))
+        return rows,raw
+    row=empty_row(target,"error" if failures else "not-found")
+    row["lookup_method"]="HOSTNAME_WILDCARD" if pattern else "HOSTNAME_LOOKUP"
+    row["verification"]="PARTIAL" if failures else "PRIMARY"
+    row["notes"]="; ".join(dict.fromkeys(failures))
+    return [row],raw
 
 
 def connected_switch_port_lookup(
@@ -2943,6 +3142,7 @@ def row_from(target: dict[str, str], rec: dict[str, Any], status: str, source: s
         row["lookup_method"] = "DEVICE_LOOKUP"
     for col, aliases in ALIASES.items():
         row[col] = pick(flat, aliases)
+    row["last_update"] = stringify(ci_get(rec, "updateTime"))
     if row["switch_port"]:
         switch_name, port_name = split_switch_port(row["switch_port"])
         row["switch_name"] = row["switch_name"] or switch_name
@@ -3064,8 +3264,8 @@ def write_csv(path: Path, rows: list[dict[str, str]]) -> None:
 def say(message: str, *, error: bool = False, style: str | None = None) -> None:
     """Print plain operational text through Rich when it is installed."""
     message = redact(message)
+    emit("message", message)
     if EVENT is not None:
-        emit("message", message)
         return
     if console and not error:
         console.print(Text(message, style=style) if style and Text else message)
@@ -3103,7 +3303,7 @@ def target_summary(rows):
     groups = {}
     for row in rows:
         groups.setdefault((row["target_type"], row["target"]), set()).add(row["status"])
-    summary = {"total": len(groups), "IP": 0, "MAC": 0, "INVALID": 0,
+    summary = {"total": len(groups), "IP": 0, "MAC": 0, "HOSTNAME": 0, "INVALID": 0,
                "found": 0, "not-found": 0, "error": 0, "other": 0}
     for (kind, _), statuses in groups.items():
         summary[kind] = summary.get(kind, 0) + 1
@@ -3130,6 +3330,7 @@ def display_search_summary(
     say(f"    Total targets          : {total}", style="green")
     say(f"    IP targets             : {ip_targets}", style="green")
     say(f"    MAC targets            : {mac_targets}", style="green")
+    say(f"    Hostname targets       : {counts['HOSTNAME']}", style="green")
     say("", style="green")
     say("[+] Results", style="green")
     say(f"    Found                  : {found}", style="green")

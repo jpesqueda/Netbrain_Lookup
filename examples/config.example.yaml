@@ -10,3 +10,5 @@ retries: 3
 retry_backoff: 1.0
 mac_style: dotted-lower
 search_mode: standard
+
+view: classic

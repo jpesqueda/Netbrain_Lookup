@@ -1,4 +1,4 @@
 192.0.2.10
-192.0.2.20
-aa:bb:cc:dd:ee:01
-aabb.ccdd.ee02
+aabb.ccdd.ee01
+LAB-SW-01
+server.example.local

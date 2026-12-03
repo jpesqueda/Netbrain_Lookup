@@ -23,6 +23,7 @@ DEFAULTS = {
     "retry_backoff": 1.0,
     "mac_style": "dotted-lower",
     "search_mode": "standard",
+    "view": "classic",
 }
 MAC_STYLES = {
     "dotted-lower", "dotted-upper", "colon-lower", "colon-upper",
@@ -44,6 +45,7 @@ retries: 3
 retry_backoff: 1.0
 mac_style: dotted-lower
 search_mode: standard
+view: classic
 """
 
 
@@ -92,6 +94,9 @@ def validate(data):
         elif k == "mac_style":
             if not isinstance(v, str) or v not in MAC_STYLES:
                 raise ConfigError("Unsupported mac_style.")
+        elif k == "view":
+            if v not in ("classic", "blocks"):
+                raise ConfigError("view must be classic or blocks.")
         elif k == "search_mode":
             if not isinstance(v, str) or v not in ("fast", "standard", "deep"):
                 raise ConfigError("search_mode must be fast, standard or deep.")

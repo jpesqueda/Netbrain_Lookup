@@ -65,3 +65,7 @@ Netbrain_Lookup -hf hosts.txt -o Report.csv
 Netbrain_Lookup --config lab.yaml -hf hosts.txt
 Netbrain_Lookup
 ```
+
+## 1.0.3 — hostname and hybrid CLI
+
+`Netbrain_Lookup -ho LAB-SW-01`, `-ho server.example.local`, mixed TXT files, `--wildcard` (managed inventory only) and optional `--resolve-dns`. Exact CMDB then One-IP DNS; no guarantee of a complete DNS index. New CSV fields include management IP/interface, software version, discovery and update time. `--view blocks` uses a Textual final viewer with the original nine-column table always visible and only connectivity, authentication, search, and summary collapsible. Default classic; set `view: blocks` in YAML to opt in. Redirected output, --non-interactive, --no-table and --oneip-info stay classic. No arguments authenticates in the normal terminal before opening the existing full TUI; reuse session until exit, then logout. Initial TUI login happens before per-run report logging. No live validation yet.
