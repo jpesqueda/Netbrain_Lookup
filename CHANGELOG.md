@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.4
+- Restrict Textual to interactive mode and offline demo.
+- Restore static Rich output and automatic exit for all CLI lookups.
+- Accept legacy view flags and YAML settings as classic without opening Textual.
+- Add CLI dispatch regression tests; retain interactive UI features.
+
 ## 1.0.3
 - Hostname/FQDN, mixed input, managed wildcard and opt-in DNS correlation.
 - Pre-authenticate full TUI using CLI connection path and reuse session.

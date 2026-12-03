@@ -10,3 +10,5 @@ Known constraints: cached NetBrain data, domain/permissions scope, 20,000 offset
 1.0.2: shared persistent YAML config, explicit CLI override, local editor and TUI save. Config is local and allowlisted; no credentials beyond optional username/auth ID; no password or token.
 
 1.0.3: hostname/FQDN lookup, managed wildcard, opt-in local DNS, pre-authenticated full TUI, --view blocks with fixed CLI results table. Classic remains default. Live validation pending.
+
+1.0.4: CLI is Rich only; Textual is exclusive to no-argument interactive mode, explicit --interactive, and --demo. Legacy view settings are normalized to classic. No changes to search or authentication engine behavior.

@@ -45,7 +45,6 @@ retries: 3
 retry_backoff: 1.0
 mac_style: dotted-lower
 search_mode: standard
-view: classic
 """
 
 
@@ -97,6 +96,8 @@ def validate(data):
         elif k == "view":
             if v not in ("classic", "blocks"):
                 raise ConfigError("view must be classic or blocks.")
+            # Legacy 1.0.3 settings remain readable; CLI no longer opens Textual.
+            v = "classic"
         elif k == "search_mode":
             if not isinstance(v, str) or v not in ("fast", "standard", "deep"):
                 raise ConfigError("search_mode must be fast, standard or deep.")

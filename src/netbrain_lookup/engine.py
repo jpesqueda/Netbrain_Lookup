@@ -126,7 +126,7 @@ ONEIP_DEEP_OFFSET_LIMIT = 20000
 DEFAULT_MAC_QUERY_STYLE = "dotted-lower"
 DEFAULT_RETRIES = 3
 DEFAULT_RETRY_BACKOFF = 1.0
-VERSION = "Netbrain_Lookup 1.0.3"
+VERSION = "Netbrain_Lookup 1.0.4"
 console = Console(markup=False) if Console else None
 DEFAULT_ENDPOINTS = [
     "/ServicesAPI/API/V1/CMDB/Devices/ConnectedSwitchPorts",
@@ -208,7 +208,6 @@ IGNORE_KEYS = {"statuscode", "statusdescription", "status", "message", "error", 
 LOG_PATH: Path | None = None
 RUN_START_MONOTONIC: float | None = None
 EVENT = None
-OBSERVER = None
 NO_PROMPT = False
 SECRETS = set()
 LOG_LOCK = threading.Lock()
@@ -216,8 +215,6 @@ LOG_LOCK = threading.Lock()
 def emit(kind, data):
     if EVENT is not None:
         EVENT(kind, data)
-    if OBSERVER is not None:
-        OBSERVER(kind, data)
 
 def redact(message):
     for secret in sorted(SECRETS.copy(), key=len, reverse=True):
@@ -235,7 +232,7 @@ def init_runtime_log(path: Path) -> None:
     LOG_PATH = path
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as handle:
-        handle.write("Netbrain_Lookup v1.0.3 - Runtime Diagnostic Log\n")
+        handle.write("Netbrain_Lookup v1.0.4 - Runtime Diagnostic Log\n")
         handle.write(f"Started: {datetime.now().isoformat(timespec='seconds')}\n")
         handle.write("=" * 78 + "\n")
 
@@ -1009,7 +1006,7 @@ def main(args=None, session=None) -> int:
         raw_path.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
         log_event("WARNING", "Raw JSON output can contain live network data; sanitize it before sharing.")
 
-    if EVENT is None and OBSERVER is None and not args.no_table:
+    if EVENT is None and not args.no_table:
         display_results(rows)
     has_errors = any(row["status"] == "error" for row in rows)
     display_search_summary(rows, output, log_path)
@@ -1066,8 +1063,8 @@ HOSTNAME AND DISPLAY EXAMPLES
   Netbrain_Lookup -ho server01.example.local
   Netbrain_Lookup -ho "LAB-SW-*" --wildcard
   Netbrain_Lookup -ho LAB-SERVER-01 --resolve-dns
-  Netbrain_Lookup -hf hosts.txt --view blocks
-  Netbrain_Lookup -hf hosts.txt --view classic
+  Netbrain_Lookup -hf hosts.txt
+  Netbrain_Lookup -hf hosts.txt --interactive
 
 CONFIGURATION EXAMPLES
   Netbrain_Lookup --init-config
@@ -1205,7 +1202,7 @@ GENERIC TEST DATA
     modes.add_argument("--deep", action="store_true", help="Enable optional global IP scan")
     p.add_argument("--workers", type=int, choices=range(1,21), metavar="1-20", default=5)
     p.add_argument("--no-table", action="store_true", help="Suppress terminal results table")
-    p.add_argument("--view", choices=("classic","blocks"), default="classic", help="Classic Rich output or Textual results table with collapsible surrounding sections")
+    p.add_argument("--view", choices=("classic","blocks"), default="classic", help="Deprecated compatibility option; CLI always uses classic Rich output")
     p.add_argument("--wildcard", action="store_true", help="Allow * and ? in managed-device hostname queries (paged inventory)")
     p.add_argument("--resolve-dns", action="store_true", help="Optional local DNS resolution for exact hostname misses; then look up IPv4 addresses")
     args = p.parse_args(argv)
@@ -1242,8 +1239,8 @@ GENERIC TEST DATA
     if hasattr(explicit, "ca_file") and not hasattr(explicit, "insecure"):
         args.insecure = False
     args.insecure = bool(args.insecure)
-    if args.non_interactive or args.no_table or args.oneip_info:
-        args.view = "classic"
+    # Accept the legacy view flag/config without changing CLI execution mode.
+    args.view = "classic"
     if args.prompt_password and (not args.interactive or args.demo or args.password is not None):
         p.error("--prompt-password requires --interactive and cannot be combined with -p or --demo")
     if args.timeout < 1 or not 0 <= args.retries <= 10 or not 0 <= args.retry_backoff <= 60:

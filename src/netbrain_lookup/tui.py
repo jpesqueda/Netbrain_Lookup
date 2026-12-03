@@ -201,7 +201,6 @@ class LookupApp(App):
                 "retry_backoff": self.args.retry_backoff,
                 "mac_style": self.args.mac_style,
                 "search_mode": mode,
-                "view": self.args.view,
             }
             # Do not silently replace a malformed file.
             config.load(self.args.config_path)

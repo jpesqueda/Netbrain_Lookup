@@ -93,20 +93,4 @@ def main(argv=None):
                 session.logout()
             args.password = None
             engine.SECRETS.clear()
-    if args.view == "blocks" and sys.stdin.isatty() and sys.stdout.isatty():
-        messages, result = [], {}
-        def observe(kind, data):
-            if kind == "message":
-                messages.append(data)
-            elif kind == "result":
-                result.update(data)
-        engine.OBSERVER = observe
-        try:
-            code = execute(args)
-        finally:
-            engine.OBSERVER = None
-        if result:
-            from .results_view import ResultsApp
-            ResultsApp(result, messages).run()
-        return code
     return execute(args)

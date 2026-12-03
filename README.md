@@ -1,6 +1,6 @@
-# Netbrain Lookup 1.0.2
+# Netbrain Lookup 1.0.4
 
-Read-only NetBrain endpoint location by IPv4 or MAC. Standalone migration of Netops-Tools 2.6.4 RC4. One shared engine supports a traditional CLI and a Textual terminal UI (TUI).
+Read-only NetBrain endpoint location by IPv4, MAC, hostname or FQDN. Standalone migration of Netops-Tools 2.6.4 RC4. One shared engine supports a traditional CLI and a Textual terminal UI (TUI).
 
 ## Installation and usage
 
@@ -17,13 +17,13 @@ Netbrain_Lookup -hf examples/hosts.txt --interactive
 
 After publishing, install with `py -m pip install netbrain-lookup`. The command aliases are Netbrain_Lookup and netbrain-lookup.
 
-Use the VS Code integrated terminal or Windows Terminal. No arguments opens a TUI with masked password, target input, advanced options, a progress indicator, collapsible summary, filterable results and row details. --demo opens synthetic results without network access or writing reports. The CLI accepts the legacy flags including -ho/--host, -hf/--host-file and --oneip-info.
+Use the VS Code integrated terminal or Windows Terminal. No arguments authenticates in the normal terminal before opening a TUI with target input, advanced options, a progress indicator, collapsible summary, filterable results and row details. --demo opens synthetic results without network access or writing reports. The CLI accepts the legacy flags including -ho/--host, -hf/--host-file and --oneip-info.
 
 ## Search and output
 
 Fast skips secondary MAC partition verification; Standard uses it for primary MAC misses; Deep additionally enables optional global IP scanning. Direct lookup workers default to 5 (1-20), with auto MAC notation using one worker and partition fallback remaining sequential. The inventory is cached in NetBrain; FOUND does not prove live connectivity. NOT FOUND is scoped to successful queries and their coverage. Direct distinct observations are preserved; match_count and match_index describe returned matches, not all possible observations. Fallback can stop when all missing MACs are resolved.
 
-CSV and diagnostic LOG are generated when -o is supplied, with optional --raw-json PATH. Reports may contain sensitive infrastructure data. Do not share them without sanitization. Use --ca-file for a corporate CA; --insecure disables certificate verification and is not recommended. For automation use --non-interactive with explicit connection and target arguments, NETBRAIN_PASSWORD injected by a secret manager, and explicit domain selection if needed. Without -o, no CSV or automatic log is created; --log and --raw-json can be used independently. Existing outputs are protected unless --overwrite is supplied. In TUI, if multiple tenants/domains exist, the error lists available names; fill the fields and retry with a new output path or overwrite.
+CSV and diagnostic LOG are generated when -o is supplied, with optional --raw-json PATH. Reports may contain sensitive infrastructure data. Do not share them without sanitization. Use --ca-file for a corporate CA; --insecure disables certificate verification and is not recommended. For automation use --non-interactive with explicit connection and target arguments, NETBRAIN_PASSWORD injected by a secret manager, and explicit domain selection if needed. Without -o, no CSV or automatic log is created; --log and --raw-json can be used independently. Existing outputs are protected unless --overwrite is supplied. For interactive mode, select the tenant/domain during terminal authentication before opening Textual.
 
 ## Development
 
@@ -66,6 +66,6 @@ Netbrain_Lookup --config lab.yaml -hf hosts.txt
 Netbrain_Lookup
 ```
 
-## 1.0.3 — hostname and hybrid CLI
+## Hostname lookup and interface modes
 
-`Netbrain_Lookup -ho LAB-SW-01`, `-ho server.example.local`, mixed TXT files, `--wildcard` (managed inventory only) and optional `--resolve-dns`. Exact CMDB then One-IP DNS; no guarantee of a complete DNS index. New CSV fields include management IP/interface, software version, discovery and update time. `--view blocks` uses a Textual final viewer with the original nine-column table always visible and only connectivity, authentication, search, and summary collapsible. Default classic; set `view: blocks` in YAML to opt in. Redirected output, --non-interactive, --no-table and --oneip-info stay classic. No arguments authenticates in the normal terminal before opening the existing full TUI; reuse session until exit, then logout. Initial TUI login happens before per-run report logging. No live validation yet.
+`Netbrain_Lookup -ho LAB-SW-01`, `-ho server.example.local`, mixed TXT files, `--wildcard` (managed inventory only) and optional `--resolve-dns`. Exact CMDB then One-IP DNS; no guarantee of a complete DNS index. New CSV fields include management IP/interface, software version, discovery and update time. Since 1.0.4 the CLI always uses Rich, with a static nine-column results table and automatic exit. Textual runs only when explicitly selected with --interactive, when launched without arguments, or in --demo. Legacy --view blocks and view: blocks settings are accepted for compatibility but treated as classic; they never open a TUI. Collapsible sections and interactive filtering remain in the TUI. No arguments authenticates in the normal terminal before opening the existing full TUI; reuse session until exit, then logout. Initial TUI login happens before per-run report logging. No live validation yet.
